@@ -1,0 +1,208 @@
+/******** QUERY *********/
+SELECT min(date_key) AS first_date_key, max(date_key) AS last_date_key,
+       count(DISTINCT branch_key) AS branches_used, count(DISTINCT channel) AS channels
+FROM dw.fact_transaction;
+/************************/
+
+ first_date_key | last_date_key | branches_used | channels 
+----------------+---------------+---------------+----------
+       20250101 |      20261026 |            40 |        5
+(1 row)
+
+/******** QUERY *********/
+WITH m AS (
+    SELECT d.year, d.month, b.region, f.channel, count(*) AS txns, sum(f.amount) AS total_amount
+    FROM dw.fact_transaction f
+    JOIN dw.dim_date d ON d.date_key = f.date_key
+    JOIN dw.dim_branch b ON b.branch_key = f.branch_key
+    GROUP BY d.year, d.month, b.region, f.channel
+)
+SELECT *, count(*) OVER () AS groups_total
+FROM m ORDER BY year DESC, month DESC, region, channel LIMIT 12;
+/************************/
+
+ year | month |   region    | channel | txns | total_amount | groups_total 
+------+-------+-------------+---------+------+--------------+--------------
+ 2026 |    10 | Addis Ababa | ATM     | 2435 |   7932892.65 |          660
+ 2026 |    10 | Addis Ababa | BRANCH  | 2501 |   7478636.15 |          660
+ 2026 |    10 | Addis Ababa | MOBILE  | 3759 |  11736874.56 |          660
+ 2026 |    10 | Addis Ababa | ONLINE  | 2489 |   8020297.17 |          660
+ 2026 |    10 | Addis Ababa | POS     | 1259 |   4315334.22 |          660
+ 2026 |    10 | Amhara      | ATM     | 4957 |  15420258.49 |          660
+ 2026 |    10 | Amhara      | BRANCH  | 4914 |  16185726.58 |          660
+ 2026 |    10 | Amhara      | MOBILE  | 7409 |  24031493.74 |          660
+ 2026 |    10 | Amhara      | ONLINE  | 4925 |  15773156.49 |          660
+ 2026 |    10 | Amhara      | POS     | 2368 |   7968446.72 |          660
+ 2026 |    10 | Dire Dawa   | ATM     | 2444 |   8039125.36 |          660
+ 2026 |    10 | Dire Dawa   | BRANCH  | 2517 |   8622290.29 |          660
+(12 rows)
+
+/******** QUERY *********/
+SELECT b.branch_name, b.region, count(*) AS txns, sum(f.amount) AS total_amount
+FROM dw.fact_transaction f
+JOIN dw.dim_branch b ON b.branch_key = f.branch_key
+GROUP BY b.branch_key, b.branch_name, b.region
+ORDER BY total_amount DESC LIMIT 10;
+/************************/
+
+ branch_name |   region    | txns  | total_amount 
+-------------+-------------+-------+--------------
+ Branch 39   | Oromia      | 55040 | 178139369.30
+ Branch 22   | Dire Dawa   | 53582 | 177415790.18
+ Branch 15   | Oromia      | 54768 | 176941315.68
+ Branch 37   | Tigray      | 53920 | 175951757.08
+ Branch 30   | Dire Dawa   | 54132 | 175773762.75
+ Branch 17   | Addis Ababa | 53600 | 174859064.39
+ Branch 02   | Oromia      | 53013 | 174750306.49
+ Branch 13   | Tigray      | 53487 | 174432646.21
+ Branch 28   | Sidama      | 53451 | 173269808.21
+ Branch 25   | Addis Ababa | 53002 | 172535180.61
+(10 rows)
+
+/******** QUERY *********/
+SELECT count(*) AS total_facts,
+       count(*) FILTER (WHERE NOT dc.is_current) AS facts_on_closed_versions,
+       count(*) FILTER (WHERE dc.is_current AND dc.valid_from > DATE '1900-01-01') AS facts_on_new_versions,
+       count(*) FILTER (WHERE dc.segment <> cur.segment) AS facts_where_segment_differs_from_today
+FROM dw.fact_transaction f
+JOIN dw.dim_customer dc ON dc.customer_key = f.customer_key
+JOIN dw.dim_customer cur ON cur.customer_id = dc.customer_id AND cur.is_current;
+/************************/
+
+ total_facts | facts_on_closed_versions | facts_on_new_versions | facts_where_segment_differs_from_today 
+-------------+--------------------------+-----------------------+----------------------------------------
+     2087030 |                    83165 |                     0 |                                  83165
+(1 row)
+
+/******** QUERY *********/
+SELECT dc.segment AS segment_at_txn_date, cur.segment AS segment_today,
+       count(*) AS txns, sum(f.amount) AS total_amount
+FROM dw.fact_transaction f
+JOIN dw.dim_customer dc ON dc.customer_key = f.customer_key
+JOIN dw.dim_customer cur ON cur.customer_id = dc.customer_id AND cur.is_current
+GROUP BY dc.segment, cur.segment
+ORDER BY txns DESC;
+/************************/
+
+ segment_at_txn_date | segment_today |  txns   | total_amount  
+---------------------+---------------+---------+---------------
+ RETAIL              | RETAIL        | 1401574 | 4567665013.57
+ SME                 | SME           |  303049 |  980501083.77
+ PRIVATE             | PRIVATE       |  239981 |  770533911.38
+ CORPORATE           | CORPORATE     |   59261 |  194066040.53
+ RETAIL              | CORPORATE     |   21046 |   68292713.82
+ RETAIL              | PRIVATE       |   19844 |   62596703.34
+ RETAIL              | SME           |   17810 |   56114627.35
+ SME                 | CORPORATE     |    4381 |   13814306.08
+ PRIVATE             | CORPORATE     |    3893 |   11751651.11
+ PRIVATE             | SME           |    3785 |   12568772.65
+ SME                 | RETAIL        |    3467 |   11812441.60
+ SME                 | PRIVATE       |    3251 |   10582806.75
+ PRIVATE             | RETAIL        |    3126 |   10548324.78
+ CORPORATE           | SME           |    1100 |    3490537.11
+ CORPORATE           | PRIVATE       |     978 |    3378122.30
+ CORPORATE           | RETAIL        |     484 |    1465263.93
+(16 rows)
+
+/******** QUERY *********/
+DROP INDEX IF EXISTS dw.fact_branch_date_ix;
+/************************/
+
+DROP INDEX
+/******** QUERY *********/
+VACUUM (ANALYZE) dw.fact_transaction;
+/************************/
+
+VACUUM
+/******** QUERY *********/
+SELECT indexname FROM pg_indexes WHERE schemaname = 'dw' AND tablename = 'fact_transaction';
+/************************/
+
+       indexname       
+-----------------------
+ fact_transaction_pkey
+(1 row)
+
+/******** QUERY *********/
+SELECT count(*) AS n, COALESCE(sum(amount), 0) AS s
+FROM dw.fact_transaction WHERE branch_key = 7 AND date_key BETWEEN 20260101 AND 20260630 
+/************************/
+
+/******** QUERY *********/
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT count(*), COALESCE(sum(amount), 0)
+FROM dw.fact_transaction WHERE branch_key = 7 AND date_key BETWEEN 20260101 AND 20260630;
+/************************/
+
+                                                                     QUERY PLAN                                                                     
+----------------------------------------------------------------------------------------------------------------------------------------------------
+ Finalize Aggregate  (cost=45606.35..45606.36 rows=1 width=40) (actual time=155.704..163.166 rows=1.00 loops=1)
+   Buffers: shared hit=12223 read=17137
+   ->  Gather  (cost=45606.12..45606.33 rows=2 width=40) (actual time=155.503..163.148 rows=3.00 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=12223 read=17137
+         ->  Partial Aggregate  (cost=44606.12..44606.13 rows=1 width=40) (actual time=116.591..116.592 rows=1.00 loops=3)
+               Buffers: shared hit=12223 read=17137
+               ->  Parallel Seq Scan on fact_transaction  (cost=0.00..44577.93 rows=5638 width=7) (actual time=1.361..115.114 rows=4610.00 loops=3)
+                     Filter: ((date_key >= 20260101) AND (date_key <= 20260630) AND (branch_key = 7))
+                     Rows Removed by Filter: 691067
+                     Buffers: shared hit=12223 read=17137
+ Planning Time: 0.241 ms
+ Execution Time: 163.236 ms
+(14 rows)
+
+/******** QUERY *********/
+CREATE INDEX fact_branch_date_ix ON dw.fact_transaction (branch_key, date_key) INCLUDE (amount);
+/************************/
+
+CREATE INDEX
+/******** QUERY *********/
+VACUUM (ANALYZE) dw.fact_transaction;
+/************************/
+
+VACUUM
+/******** QUERY *********/
+SELECT pg_size_pretty(pg_relation_size('dw.fact_branch_date_ix')) AS index_size,
+       pg_size_pretty(pg_relation_size('dw.fact_transaction')) AS table_size;
+/************************/
+
+ index_size | table_size 
+------------+------------
+ 64 MB      | 229 MB
+(1 row)
+
+/******** QUERY *********/
+SELECT count(*) AS n, COALESCE(sum(amount), 0) AS s
+FROM dw.fact_transaction WHERE branch_key = 7 AND date_key BETWEEN 20260101 AND 20260630 
+/************************/
+
+/******** QUERY *********/
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT count(*), COALESCE(sum(amount), 0)
+FROM dw.fact_transaction WHERE branch_key = 7 AND date_key BETWEEN 20260101 AND 20260630;
+/************************/
+
+                                                                          QUERY PLAN                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=592.52..592.53 rows=1 width=40) (actual time=2.748..2.749 rows=1.00 loops=1)
+   Buffers: shared hit=58
+   ->  Index Only Scan using fact_branch_date_ix on fact_transaction  (cost=0.43..524.14 rows=13676 width=7) (actual time=0.015..1.375 rows=13830.00 loops=1)
+         Index Cond: ((branch_key = 7) AND (date_key >= 20260101) AND (date_key <= 20260630))
+         Heap Fetches: 0
+         Index Searches: 1
+         Buffers: shared hit=58
+ Planning Time: 0.109 ms
+ Execution Time: 2.787 ms
+(9 rows)
+
+/******** QUERY *********/
+SELECT (13830 = 13830 AND 44530702.14 = 44530702.14) AS identical_result,
+       13830 AS rows_counted, 44530702.14 AS total_amount;
+/************************/
+
+ identical_result | rows_counted | total_amount 
+------------------+--------------+--------------
+ t                |        13830 |  44530702.14
+(1 row)
+

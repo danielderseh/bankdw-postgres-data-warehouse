@@ -1,0 +1,303 @@
+/******** QUERY *********/
+DELETE FROM stg.customers WHERE batch = 'day2';
+/************************/
+
+DELETE 0
+/******** QUERY *********/
+DELETE FROM stg.accounts WHERE batch = 'day2';
+/************************/
+
+DELETE 0
+/******** QUERY *********/
+DELETE FROM stg.transactions WHERE batch = 'day2';
+/************************/
+
+DELETE 0
+/******** QUERY *********/
+ALTER TABLE stg.customers ALTER COLUMN batch SET DEFAULT 'day2';
+/************************/
+
+ALTER TABLE
+/******** QUERY *********/
+ALTER TABLE stg.accounts ALTER COLUMN batch SET DEFAULT 'day2';
+/************************/
+
+ALTER TABLE
+/******** QUERY *********/
+ALTER TABLE stg.transactions ALTER COLUMN batch SET DEFAULT 'day2';
+/************************/
+
+ALTER TABLE
+/******** QUERY *********/
+COPY  stg.customers ( customer_id, full_name, segment, city, birth_date, opened_date, email ) FROM STDIN WITH (FORMAT csv, HEADER true)
+/************************/
+
+COPY 2500
+/******** QUERY *********/
+COPY  stg.accounts ( account_id, customer_id, branch_id, product, currency, opened_date, status ) FROM STDIN WITH (FORMAT csv, HEADER true)
+/************************/
+
+COPY 800
+/******** QUERY *********/
+COPY  stg.transactions ( txn_id, account_id, txn_ts, txn_type, amount, channel, status ) FROM STDIN WITH (FORMAT csv, HEADER true)
+/************************/
+
+COPY 100200
+/******** QUERY *********/
+ALTER TABLE stg.customers ALTER COLUMN batch SET DEFAULT 'day1';
+/************************/
+
+ALTER TABLE
+/******** QUERY *********/
+ALTER TABLE stg.accounts ALTER COLUMN batch SET DEFAULT 'day1';
+/************************/
+
+ALTER TABLE
+/******** QUERY *********/
+ALTER TABLE stg.transactions ALTER COLUMN batch SET DEFAULT 'day1';
+/************************/
+
+ALTER TABLE
+/******** QUERY *********/
+SELECT 'customers' AS table_name, batch, count(*) AS rows FROM stg.customers GROUP BY batch
+UNION ALL SELECT 'accounts', batch, count(*) FROM stg.accounts GROUP BY batch
+UNION ALL SELECT 'transactions', batch, count(*) FROM stg.transactions GROUP BY batch
+ORDER BY 1, 2;
+/************************/
+
+  table_name  | batch |  rows   
+--------------+-------+---------
+ accounts     | day1  |   80000
+ accounts     | day2  |     800
+ customers    | day1  |   50500
+ customers    | day2  |    2500
+ transactions | day1  | 2004000
+ transactions | day2  |  100200
+(6 rows)
+
+/******** QUERY *********/
+SELECT dw.load_dimensions('day2');
+/************************/
+
+ load_dimensions 
+-----------------
+ 
+(1 row)
+
+/******** QUERY *********/
+SELECT dw.load_facts('day2');
+/************************/
+
+ load_facts 
+------------
+ 
+(1 row)
+
+/******** QUERY *********/
+ANALYZE dw.fact_transaction;
+/************************/
+
+ANALYZE
+/******** QUERY *********/
+SELECT id, batch, step, rows_in, rows_out, rows_rejected,
+       round(extract(epoch FROM finished_at - started_at)::numeric, 1) AS seconds
+FROM dw.etl_log ORDER BY id;
+/************************/
+
+ id | batch |       step       | rows_in | rows_out | rows_rejected | seconds 
+----+-------+------------------+---------+----------+---------------+---------
+  1 | day1  | dim_branch       |      40 |       40 |             0 |     0.0
+  2 | day1  | dim_customer     |   50500 |    50000 |           500 |     0.8
+  3 | day1  | dim_account      |   80000 |    79800 |           200 |     0.8
+  4 | day1  | fact_transaction | 2004000 |  1987610 |         16390 |   261.2
+  5 | day2  | dim_branch       |       0 |        0 |             0 |     0.0
+  6 | day2  | dim_customer     |    2500 |     2500 |             0 |     0.2
+  7 | day2  | dim_account      |     800 |      800 |             0 |     0.0
+  8 | day2  | fact_transaction |  100200 |    99420 |           780 |     9.8
+(8 rows)
+
+/******** QUERY *********/
+SELECT table_name, rule, rows_affected FROM dq.corrections WHERE batch = 'day2' ORDER BY id;
+/************************/
+
+  table_name  |                rule                | rows_affected 
+--------------+------------------------------------+---------------
+ customers    | segment_normalised_upper_trim      |             0
+ customers    | impossible_birth_date_set_null     |             0
+ customers    | missing_email_left_null            |           198
+ customers    | new_customers_inserted             |           500
+ customers    | scd2_changed_customers_new_version |          2000
+ customers    | scd1_other_attributes_updated      |             0
+ accounts     | status_normalised_upper_trim       |             0
+ transactions | already_loaded_skipped             |             0
+(8 rows)
+
+/******** QUERY *********/
+SELECT table_name, reason, count(*) AS rejected
+FROM dq.rejected_rows WHERE batch = 'day2' GROUP BY 1, 2 ORDER BY 1, 2;
+/************************/
+
+  table_name  |       reason        | rejected 
+--------------+---------------------+----------
+ transactions | account_rejected    |      205
+ transactions | duplicate_txn_id    |      200
+ transactions | future_dated        |       75
+ transactions | missing_amount      |       50
+ transactions | non_positive_amount |      150
+ transactions | orphan_account      |      100
+(6 rows)
+
+/******** QUERY *********/
+SELECT count(*) AS total_rows, count(*) FILTER (WHERE NOT is_current) AS closed_versions,
+       count(*) FILTER (WHERE is_current) AS current_versions,
+       count(DISTINCT customer_id) AS distinct_customers
+FROM dw.dim_customer;
+/************************/
+
+ total_rows | closed_versions | current_versions | distinct_customers 
+------------+-----------------+------------------+--------------------
+      52500 |            2000 |            50500 |              50500
+(1 row)
+
+/******** QUERY *********/
+SELECT customer_id AS scd_id FROM dw.dim_customer
+GROUP BY customer_id HAVING count(*) > 1 ORDER BY customer_id LIMIT 1 
+/************************/
+
+/******** QUERY *********/
+SELECT customer_key, customer_id, segment, city, valid_from, valid_to, is_current
+FROM dw.dim_customer WHERE customer_id = 8 ORDER BY valid_from;
+/************************/
+
+ customer_key | customer_id |  segment  |  city  | valid_from |  valid_to  | is_current 
+--------------+-------------+-----------+--------+------------+------------+------------
+        47779 |           8 | SME       | Adama  | 1900-01-01 | 2026-10-26 | f
+        50001 |           8 | CORPORATE | Gondar | 2026-10-27 | 9999-12-31 | t
+(2 rows)
+
+/******** QUERY *********/
+SELECT f.batch, dc.customer_key, dc.segment, dc.city, dc.valid_from, dc.valid_to, count(*) AS facts
+FROM dw.fact_transaction f JOIN dw.dim_customer dc ON dc.customer_key = f.customer_key
+WHERE dc.customer_id = 8
+GROUP BY f.batch, dc.customer_key, dc.segment, dc.city, dc.valid_from, dc.valid_to
+ORDER BY dc.valid_from, f.batch;
+/************************/
+
+ batch | customer_key | segment | city  | valid_from |  valid_to  | facts 
+-------+--------------+---------+-------+------------+------------+-------
+ day1  |        47779 | SME     | Adama | 1900-01-01 | 2026-10-26 |    32
+ day2  |        47779 | SME     | Adama | 1900-01-01 | 2026-10-26 |     1
+(2 rows)
+
+/******** QUERY *********/
+SELECT (SELECT count(*) FROM stg.transactions WHERE batch = 'day2') AS staging_rows,
+       (SELECT count(*) FROM dw.fact_transaction WHERE batch = 'day2') AS fact_rows,
+       (SELECT count(*) FROM dq.rejected_rows WHERE batch = 'day2' AND table_name = 'transactions') AS rejected_rows,
+       (SELECT count(*) FROM stg.transactions WHERE batch = 'day2')
+       - (SELECT count(*) FROM dw.fact_transaction WHERE batch = 'day2')
+       - (SELECT count(*) FROM dq.rejected_rows WHERE batch = 'day2' AND table_name = 'transactions') AS difference_should_be_0;
+/************************/
+
+ staging_rows | fact_rows | rejected_rows | difference_should_be_0 
+--------------+-----------+---------------+------------------------
+       100200 |     99420 |           780 |                      0
+(1 row)
+
+/******** QUERY *********/
+SELECT count(*) AS wrong_customer_version
+FROM dw.fact_transaction f
+JOIN dw.dim_customer dc ON dc.customer_key = f.customer_key
+JOIN dw.dim_account da ON da.account_key = f.account_key
+WHERE dc.customer_id <> da.customer_id
+   OR f.txn_ts::date NOT BETWEEN dc.valid_from AND dc.valid_to;
+/************************/
+
+ wrong_customer_version 
+------------------------
+                      0
+(1 row)
+
+/******** QUERY *********/
+SELECT (SELECT sum(NULLIF(btrim(amount), '')::numeric) FROM stg.transactions WHERE batch = 'day2') AS staging_total,
+       (SELECT sum(amount) FROM dw.fact_transaction WHERE batch = 'day2') AS fact_total,
+       (SELECT sum((raw ->> 'amount')::numeric) FROM dq.rejected_rows WHERE batch = 'day2' AND table_name = 'transactions') AS rejected_total,
+       (SELECT sum(NULLIF(btrim(amount), '')::numeric) FROM stg.transactions WHERE batch = 'day2')
+       - (SELECT sum(amount) FROM dw.fact_transaction WHERE batch = 'day2')
+       - (SELECT sum((raw ->> 'amount')::numeric) FROM dq.rejected_rows WHERE batch = 'day2' AND table_name = 'transactions') AS difference_should_be_0;
+/************************/
+
+ staging_total |  fact_total  | rejected_total | difference_should_be_0 
+---------------+--------------+----------------+------------------------
+  322895921.18 | 321467050.68 |     1428870.50 |                   0.00
+(1 row)
+
+/******** QUERY *********/
+SELECT (SELECT count(*) FROM dw.dim_customer) AS dim_customer, (SELECT count(*) FROM dw.dim_account) AS dim_account,
+       (SELECT count(*) FROM dw.fact_transaction) AS fact_transaction,
+       (SELECT count(*) FROM dq.rejected_rows) AS rejected_rows, (SELECT count(*) FROM dw.etl_log) AS etl_log_rows;
+/************************/
+
+ dim_customer | dim_account | fact_transaction | rejected_rows | etl_log_rows 
+--------------+-------------+------------------+---------------+--------------
+        52500 |       80600 |          2087030 |         17870 |            8
+(1 row)
+
+/******** QUERY *********/
+SELECT dw.load_dimensions('day1');
+/************************/
+
+ load_dimensions 
+-----------------
+ 
+(1 row)
+
+/******** QUERY *********/
+SELECT dw.load_facts('day1');
+/************************/
+
+ load_facts 
+------------
+ 
+(1 row)
+
+/******** QUERY *********/
+SELECT dw.load_dimensions('day2');
+/************************/
+
+ load_dimensions 
+-----------------
+ 
+(1 row)
+
+/******** QUERY *********/
+SELECT dw.load_facts('day2');
+/************************/
+
+ load_facts 
+------------
+ 
+(1 row)
+
+/******** QUERY *********/
+SELECT (SELECT count(*) FROM dw.dim_customer) AS dim_customer, (SELECT count(*) FROM dw.dim_account) AS dim_account,
+       (SELECT count(*) FROM dw.fact_transaction) AS fact_transaction,
+       (SELECT count(*) FROM dq.rejected_rows) AS rejected_rows, (SELECT count(*) FROM dw.etl_log) AS etl_log_rows;
+/************************/
+
+ dim_customer | dim_account | fact_transaction | rejected_rows | etl_log_rows 
+--------------+-------------+------------------+---------------+--------------
+        52500 |       80600 |          2087030 |         17870 |            8
+(1 row)
+
+/******** QUERY *********/
+SELECT batch, layer, loaded_at FROM dw.etl_batches ORDER BY loaded_at;
+/************************/
+
+ batch |   layer    |           loaded_at           
+-------+------------+-------------------------------
+ day1  | dimensions | 2026-10-27 14:26:56.251283+03
+ day1  | facts      | 2026-10-27 14:28:26.664215+03
+ day2  | dimensions | 2026-10-27 14:55:11.835281+03
+ day2  | facts      | 2026-10-27 14:55:12.129978+03
+(4 rows)
+
